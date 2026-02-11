@@ -29,6 +29,33 @@ def read_transcript(file_path: str) -> str:
     with open(file_path, 'r') as f:
         return f.read()
 
+def validate_knowledge_graph(kg: dict, fix: bool = True) -> dict:
+    """Validate knowledge graph integrity and optionally fix issues"""
+    if not kg or 'nodes' not in kg or 'edges' not in kg:
+        return kg
+
+    # Build set of valid node IDs
+    node_ids = {node['id'] for node in kg.get('nodes', [])}
+
+    # Filter out invalid edges
+    valid_edges = []
+    invalid_count = 0
+
+    for edge in kg.get('edges', []):
+        source = edge.get('source_id')
+        target = edge.get('target_id')
+
+        if source in node_ids and target in node_ids:
+            valid_edges.append(edge)
+        else:
+            invalid_count += 1
+
+    if invalid_count > 0 and fix:
+        print(f"\n⚠ Removed {invalid_count} invalid edges (referencing non-existent nodes)")
+        kg['edges'] = valid_edges
+
+    return kg
+
 def extract_knowledge_graph(transcript: str, model: str = MODEL) -> dict:
     """Extract clinical knowledge graph from transcript using OpenRouter API"""
 
@@ -50,32 +77,36 @@ def extract_knowledge_graph(transcript: str, model: str = MODEL) -> dict:
     response_text = completion.choices[0].message.content
 
     # Parse JSON - handle markdown code blocks
+    result = None
     try:
         # Try direct JSON parse first
         result = json.loads(response_text)
-        return result
     except json.JSONDecodeError:
         # Try extracting JSON from markdown code blocks
         json_match = re.search(r'```(?:json)?\s*(\{.*\})\s*```', response_text, re.DOTALL)
         if json_match:
             try:
                 result = json.loads(json_match.group(1))
-                return result
             except json.JSONDecodeError as e:
                 print(f"Failed to parse extracted JSON: {e}")
 
         # Try finding JSON object directly
-        json_match = re.search(r'\{.*\}', response_text, re.DOTALL)
-        if json_match:
-            try:
-                result = json.loads(json_match.group(0))
-                return result
-            except json.JSONDecodeError as e:
-                print(f"Failed to parse found JSON: {e}")
+        if not result:
+            json_match = re.search(r'\{.*\}', response_text, re.DOTALL)
+            if json_match:
+                try:
+                    result = json.loads(json_match.group(0))
+                except json.JSONDecodeError as e:
+                    print(f"Failed to parse found JSON: {e}")
 
+    if not result:
         print(f"Could not extract valid JSON from response")
         print(f"Full response:\n{response_text}")
         return None
+
+    # Validate and fix the knowledge graph
+    result = validate_knowledge_graph(result, fix=True)
+    return result
 
 def print_knowledge_graph(kg: dict):
     """Pretty print the knowledge graph"""

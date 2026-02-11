@@ -60,7 +60,8 @@ def visualize_knowledge_graph(kg: dict, output_file: str = "kg_visualization.htm
     }
     """)
 
-    # Add nodes
+    # Add nodes and track valid node IDs
+    node_ids = set()
     for node in kg.get("nodes", []):
         node_id = node['id']
         node_label = node['text']
@@ -81,12 +82,22 @@ def visualize_knowledge_graph(kg: dict, output_file: str = "kg_visualization.htm
             size=25,
             font={'size': 14}
         )
+        node_ids.add(node_id)
 
-    # Add edges
+    # Add edges (skip edges with non-existent nodes)
+    skipped_edges = []
     for edge in kg.get("edges", []):
         source = edge['source_id']
         target = edge['target_id']
         edge_type = edge['type']
+
+        # Check if both nodes exist
+        if source not in node_ids:
+            skipped_edges.append(f"{source} -> {target} (source missing)")
+            continue
+        if target not in node_ids:
+            skipped_edges.append(f"{source} -> {target} (target missing)")
+            continue
 
         # Create hover tooltip for edge
         title = f"{edge_type}<br>"
@@ -102,6 +113,14 @@ def visualize_knowledge_graph(kg: dict, output_file: str = "kg_visualization.htm
             color={'color': '#848484'},
             font={'size': 10, 'align': 'middle'}
         )
+
+    # Report skipped edges
+    if skipped_edges:
+        print(f"\n⚠ Warning: Skipped {len(skipped_edges)} edges with missing nodes:")
+        for edge in skipped_edges[:5]:  # Show first 5
+            print(f"  - {edge}")
+        if len(skipped_edges) > 5:
+            print(f"  ... and {len(skipped_edges) - 5} more")
 
     # Add legend
     legend_html = """
